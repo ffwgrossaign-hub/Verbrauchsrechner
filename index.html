@@ -1,0 +1,1504 @@
+<!DOCTYPE html>
+<html lang="de" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="description" content="Moderne PWA zur Erfassung und Auswertung von Strom, Wasser, Heizöl, Sprit und eigenen Verbrauchern mit Google Drive Sync." />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Verbrauchsrechner" />
+  <title>Verbrauchsrechner – Zähler &amp; Kosten Tracker</title>
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Cpath d='M30 68 L45 48 L58 58 L72 34' stroke='white' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='72' cy='34' r='6' fill='%23facc15'/%3E%3C/svg%3E" />
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          boxShadow: {
+            'card': '0 2px 12px -2px rgba(15, 23, 42, 0.06), 0 1px 3px 0 rgba(15, 23, 42, 0.04)',
+            'card-dark': '0 4px 16px -2px rgba(0, 0, 0, 0.35)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <!-- Google Identity Services (GIS) für OAuth 2.0 Drive Sync -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: 'Inter', system-ui, sans-serif; }
+
+    /* Sanfte Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 999px; }
+
+    /* Animierter Modal- & Tab-Übergang */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
+
+    /* Druckansicht */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #0f172a !important; }
+      .print-only { display: block !important; }
+      .shadow-card, .dark .shadow-card-dark { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+      .print-break-avoid { break-inside: avoid; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 pb-24 md:pb-8">
+
+  <!-- Toast Benachrichtigung -->
+  <div id="toast-container" class="no-print fixed top-4 right-4 left-4 md:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Header / Top Bar -->
+  <header class="no-print sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <!-- Logo & Titel -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8" />
+            <circle cx="21" cy="7" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Verbrauchsrechner</h1>
+          <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <span id="header-sync-dot" class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="header-sync-text" class="truncate">Lokal gespeichert</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+        <button data-tab="dashboard" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-medium transition-all">Übersicht</button>
+        <button data-tab="analytics" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-medium transition-all">Auswertung</button>
+        <button data-tab="history" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-medium transition-all">Verlauf</button>
+        <button data-tab="settings" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-medium transition-all">Sync &amp; Setup</button>
+      </nav>
+
+      <!-- Rechte Aktionen -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-quick-sync" title="Mit Google Drive synchronisieren" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+        <button id="btn-theme-toggle" title="Dark/Light Mode umschalten" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+          <svg id="icon-sun" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="icon-moon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+        <button id="btn-header-add" class="hidden sm:inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          Erfassen
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hauptinhalt -->
+  <main class="max-w-6xl mx-auto px-4 pt-5 pb-6">
+
+    <!-- Druck-Header (nur beim Drucken sichtbar) -->
+    <div class="print-only mb-6 border-b pb-4">
+      <h1 class="text-2xl font-bold">Verbrauchsrechner – Jahresbericht &amp; Zählerstände</h1>
+      <p id="print-date" class="text-sm text-slate-600"></p>
+    </div>
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-content animate-fade-in space-y-5">
+      <!-- Begrüßung & KPI Leiste -->
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Übersicht</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400">Alle Zählerstände, Füllmengen &amp; geschätzten Monatskosten auf einen Blick.</p>
+        </div>
+        <button id="btn-new-consumer-dash" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm transition-colors">
+          <span>＋</span> Neuer Verbraucher
+        </button>
+      </div>
+
+      <!-- Gesamt-KPI Karten -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Geschätzte Monatskosten</div>
+          <div id="kpi-monthly-cost" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">0,00 €</div>
+          <div class="text-xs text-slate-400 mt-1">Summe aller Verbraucher</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Ausgaben dieses Jahr</div>
+          <div id="kpi-yearly-cost" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">0,00 €</div>
+          <div id="kpi-year-label" class="text-xs text-slate-400 mt-1">Kalenderjahr</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Aktive Verbraucher</div>
+          <div id="kpi-consumer-count" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">0</div>
+          <div class="text-xs text-slate-400 mt-1">Frei erweiterbar</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Erfasste Einträge</div>
+          <div id="kpi-entry-count" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">0</div>
+          <div id="kpi-last-entry" class="text-xs text-slate-400 mt-1">Letzter Eintrag: –</div>
+        </div>
+      </div>
+
+      <!-- Verbraucher-Karten Grid -->
+      <div id="consumers-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+      <!-- Schnell-Diagramm auf Dashboard -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 print-break-avoid">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-semibold text-base">Kostenentwicklung (letzte 6 Monate)</h3>
+          <button data-tab-jump="analytics" class="no-print text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Alle Diagramme →</button>
+        </div>
+        <div class="relative h-56 sm:h-64 w-full">
+          <canvas id="chart-dashboard-overview"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: AUSWERTUNG & DIAGRAMME ==================== -->
+    <section id="tab-analytics" class="tab-content hidden animate-fade-in space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Auswertung &amp; Diagramme</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400">Monatsverbrauch, Kostenverlauf und Jahresvergleich.</p>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <select id="analytics-consumer-filter" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+          <select id="analytics-year-filter" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+      </div>
+
+      <!-- 2 Diagramme nebeneinander -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 print-break-avoid">
+          <h3 class="font-semibold text-base mb-1">Monatsverbrauch</h3>
+          <p id="chart-bar-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mb-4">Verbrauchte Menge pro Monat</p>
+          <div class="relative h-64 w-full">
+            <canvas id="chart-monthly-consumption"></canvas>
+          </div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 print-break-avoid">
+          <h3 class="font-semibold text-base mb-1">Kostenentwicklung</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Monatliche Kosten in €</p>
+          <div class="relative h-64 w-full">
+            <canvas id="chart-monthly-costs"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Jahresübersicht Tabelle -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 print-break-avoid">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-semibold text-base">Jahreszusammenfassung</h3>
+          <button onclick="window.print()" class="no-print px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+            🖨️ Bericht drucken
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead>
+              <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase">
+                <th class="py-2.5 pr-3">Verbraucher</th>
+                <th class="py-2.5 px-3 text-right">Einträge</th>
+                <th class="py-2.5 px-3 text-right">Jahresverbrauch</th>
+                <th class="py-2.5 px-3 text-right">Ø pro Monat</th>
+                <th class="py-2.5 pl-3 text-right">Gesamtkosten</th>
+              </tr>
+            </thead>
+            <tbody id="summary-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+            <tfoot id="summary-table-foot" class="border-t-2 border-slate-200 dark:border-slate-700 font-bold"></tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: VERLAUF ==================== -->
+    <section id="tab-history" class="tab-content hidden animate-fade-in space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Verlauf &amp; Einträge</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400">Alle dokumentierten Zählerstände und Tankungen filtern, bearbeiten oder löschen.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 no-print">
+          <select id="history-consumer-filter" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+          <select id="history-year-filter" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead>
+              <tr class="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase">
+                <th class="py-3 px-4">Datum</th>
+                <th class="py-3 px-4">Verbraucher</th>
+                <th class="py-3 px-4 text-right">Stand / Menge</th>
+                <th class="py-3 px-4 text-right">Verbrauch</th>
+                <th class="py-3 px-4 text-right">Kosten</th>
+                <th class="py-3 px-4 hidden sm:table-cell">Notiz</th>
+                <th class="py-3 px-4 text-right no-print">Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+        <div id="history-empty-state" class="hidden py-12 text-center text-slate-400 text-sm">
+          Keine Einträge für diesen Filter gefunden.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: SYNC & EINSTELLUNGEN ==================== -->
+    <section id="tab-settings" class="tab-content hidden animate-fade-in space-y-5">
+      <div>
+        <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Sync &amp; Einstellungen</h2>
+        <p class="text-sm text-slate-500 dark:text-slate-400">Google Drive Synchronisation, Datensicherung, Verbraucher-Verwaltung und Design.</p>
+      </div>
+
+      <!-- Google Drive Sync Karte -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M7.71 3.5L1.15 15l3.43 6 6.55-11.5L7.71 3.5zM9.73 15L6.3 21h13.12l3.43-6H9.73zM22.28 14L15.42 2H8.58l6.86 12h6.84z"/>
+              </svg>
+            </div>
+            <div>
+              <h3 class="font-semibold text-base">Google Drive Synchronisation</h3>
+              <p id="settings-sync-status" class="text-xs text-slate-500 dark:text-slate-400">Status: Lokal gespeichert (noch nicht mit Google Drive verbunden)</p>
+            </div>
+          </div>
+          <span id="gdrive-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 w-fit">
+            Offline / Lokal
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div>
+            <label for="gdrive-client-id" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Google OAuth Client-ID</label>
+            <input id="gdrive-client-id" type="text" placeholder="123456789-xxxx.apps.googleusercontent.com" class="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <p class="text-[11px] text-slate-400 mt-1">Wird lokal in Ihrem Browser gespeichert. Datei im Drive: <code>verbrauchsrechner_data.json</code></p>
+          </div>
+          <div class="flex flex-col justify-end gap-2">
+            <label class="inline-flex items-center gap-2 text-sm cursor-pointer select-none">
+              <input id="gdrive-autosync" type="checkbox" class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500" />
+              <span>Auto-Sync nach jedem Speichern</span>
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-gdrive-connect" class="flex-1 sm:flex-none px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors">
+                Mit Google verbinden
+              </button>
+              <button id="btn-gdrive-upload" class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40" disabled>
+                ↑ Upload
+              </button>
+              <button id="btn-gdrive-download" class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-sm font-medium bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors disabled:opacity-40" disabled>
+                ↓ Laden
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Aufklappbare Anleitung für GitHub Pages / Google Cloud Console -->
+        <details class="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3.5 text-xs text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
+          <summary class="font-semibold cursor-pointer text-slate-800 dark:text-slate-100">📖 Kurzanleitung: Eigene Google Client-ID für GitHub Pages einrichten</summary>
+          <ol class="list-decimal list-inside mt-2.5 space-y-1.5 leading-relaxed">
+            <li>Öffnen Sie die <strong>Google Cloud Console</strong> und erstellen Sie ein neues Projekt (z. B. „Verbrauchsrechner“).</li>
+            <li>Aktivieren Sie unter <em>APIs &amp; Dienste → Bibliothek</em> die <strong>Google Drive API</strong>.</li>
+            <li>Richten Sie den <strong>OAuth-Zustimmungsbildschirm</strong> ein (Typ: Extern, fügen Sie Ihre eigene E-Mail als Testnutzer hinzu).</li>
+            <li>Erstellen Sie unter <em>Anmeldedaten → OAuth-Client-ID</em> einen Typ <strong>Webanwendung</strong>.</li>
+            <li>Tragen Sie unter <em>Autorisierte JavaScript-Quellen</em> Ihre GitHub Pages URL ein (z. B. <code>https://ihrname.github.io</code>) sowie lokal ggf. <code>http://localhost</code>.</li>
+            <li>Kopieren Sie die erzeugte Client-ID oben in das Feld und klicken Sie auf <strong>Mit Google verbinden</strong>.</li>
+          </ol>
+        </details>
+      </div>
+
+      <!-- Export, Import & Backup -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 space-y-3">
+          <h3 class="font-semibold text-base">Backup &amp; Export</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Sichern Sie Ihre Daten lokal als JSON-Datei oder exportieren Sie sie als CSV für Excel.</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button id="btn-export-json" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+              💾 JSON-Backup
+            </button>
+            <label class="px-3.5 py-2 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+              📂 JSON importieren
+              <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+            <button id="btn-export-csv" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+              📊 Excel (CSV)
+            </button>
+            <button onclick="window.print()" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+              🖨️ Druckansicht
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 space-y-3">
+          <h3 class="font-semibold text-base">Verbraucher &amp; Demo-Daten</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Legen Sie neue Zähler an oder setzen Sie die App auf einen leeren Stand zurück.</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button id="btn-new-consumer-settings" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors">
+              ＋ Neuer Verbraucher
+            </button>
+            <button id="btn-load-demo" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors">
+              🔄 Demo-Daten laden
+            </button>
+            <button id="btn-clear-all" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors">
+              🗑️ Alles löschen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Liste aller Verbraucher verwalten -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-card dark:shadow-card-dark border border-slate-100 dark:border-slate-800/80 space-y-3">
+        <h3 class="font-semibold text-base">Angelegte Verbraucher verwalten</h3>
+        <div id="settings-consumers-list" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Action Button (FAB) für Mobilgeräte -->
+  <button id="fab-add-entry" aria-label="Neuen Eintrag erfassen" class="no-print fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 w-14 h-14 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 flex items-center justify-center transition-all">
+    <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+    </svg>
+  </button>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 pb-[env(safe-area-inset-bottom)]">
+    <div class="grid grid-cols-4 h-16">
+      <button data-tab="dashboard" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-medium">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        <span>Übersicht</span>
+      </button>
+      <button data-tab="analytics" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-medium">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <span>Diagramme</span>
+      </button>
+      <button data-tab="history" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-medium">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span>Verlauf</span>
+      </button>
+      <button data-tab="settings" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-medium">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span>Sync</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== MODAL: EINTRAG ERFASSEN / BEARBEITEN ==================== -->
+  <div id="modal-entry" class="no-print fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] overflow-y-auto animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+        <h3 id="modal-entry-title" class="font-bold text-lg">Neuer Eintrag</h3>
+        <button data-close-modal="modal-entry" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
+      </div>
+      <form id="form-entry" class="p-5 space-y-4">
+        <input type="hidden" id="entry-id" />
+        <div>
+          <label for="entry-consumer" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Verbraucher</label>
+          <select id="entry-consumer" required class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+        <div>
+          <label for="entry-date" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Datum</label>
+          <input id="entry-date" type="date" required class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <!-- Dynamische Felder für Zähler-Modus vs. Füllmengen-/Tank-Modus -->
+        <div>
+          <label id="entry-value-label" for="entry-value" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Neuer Zählerstand</label>
+          <div class="relative">
+            <input id="entry-value" type="number" step="0.01" required placeholder="0.00" class="w-full px-3 py-2.5 pr-16 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <span id="entry-unit-badge" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">kWh</span>
+          </div>
+          <p id="entry-prev-hint" class="text-[11px] text-slate-400 mt-1"></p>
+        </div>
+
+        <!-- Nur im Tank-/Füllmengen-Modus sichtbar -->
+        <div id="entry-amount-extras" class="hidden space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="entry-total-cost" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Gesamtpreis (€)</label>
+              <input id="entry-total-cost" type="number" step="0.01" placeholder="z.B. 85.50" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+              <label for="entry-unit-price" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Preis / Einheit (€)</label>
+              <input id="entry-unit-price" type="number" step="0.001" placeholder="z.B. 1.759" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+          <div id="entry-odometer-wrap">
+            <label for="entry-odometer" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kilometerstand (optional, für l/100km)</label>
+            <input id="entry-odometer" type="number" step="1" placeholder="z.B. 54230" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="entry-note" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Notiz (optional)</label>
+          <input id="entry-note" type="text" placeholder="z.B. Hauptzähler Keller, Volltankung…" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button type="button" data-close-modal="modal-entry" class="flex-1 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Abbrechen</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: VERBRAUCHER ANLEGEN / BEARBEITEN ==================== -->
+  <div id="modal-consumer" class="no-print fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] overflow-y-auto animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+        <h3 id="modal-consumer-title" class="font-bold text-lg">Neuer Verbraucher</h3>
+        <button data-close-modal="modal-consumer" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
+      </div>
+      <form id="form-consumer" class="p-5 space-y-4">
+        <input type="hidden" id="consumer-id" />
+        <div class="grid grid-cols-4 gap-3">
+          <div class="col-span-1">
+            <label for="consumer-icon" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Icon</label>
+            <input id="consumer-icon" type="text" maxlength="2" value="📊" class="w-full px-2 py-2.5 rounded-xl text-center text-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+          </div>
+          <div class="col-span-3">
+            <label for="consumer-name" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Name</label>
+            <input id="consumer-name" type="text" required placeholder="z.B. Pellets, Gas, Photovoltaik" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="consumer-mode" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Erfassungsmodus</label>
+            <select id="consumer-mode" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <option value="meter">Zählerstand (Differenz)</option>
+              <option value="amount">Füllmenge / Tankung</option>
+            </select>
+          </div>
+          <div>
+            <label for="consumer-unit" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Einheit</label>
+            <input id="consumer-unit" type="text" required value="kWh" placeholder="kWh, m³, L, kg…" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="consumer-price" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Preis pro Einheit (€)</label>
+            <input id="consumer-price" type="number" step="0.001" value="0.30" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+          </div>
+          <div>
+            <label for="consumer-basefee" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Grundgebühr / Monat (€)</label>
+            <input id="consumer-basefee" type="number" step="0.01" value="0" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
+          </div>
+        </div>
+        <div>
+          <label for="consumer-color" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Farbe</label>
+          <select id="consumer-color" class="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <option value="amber">Gelb / Amber (Strom)</option>
+            <option value="blue">Blau (Wasser)</option>
+            <option value="orange">Orange / Rot (Heizöl)</option>
+            <option value="emerald">Smaragdgrün (Sprit)</option>
+            <option value="purple">Lila (Eigener Verbraucher)</option>
+            <option value="teal">Teal / Türkis (Eigener Verbraucher)</option>
+          </select>
+        </div>
+        <label class="flex items-center gap-2 text-sm cursor-pointer">
+          <input id="consumer-track-km" type="checkbox" class="w-4 h-4 rounded text-blue-600" />
+          <span>Kilometerstand erfassen (für l/100km Berechnung)</span>
+        </label>
+
+        <div class="flex gap-2 pt-2">
+          <button type="button" data-close-modal="modal-consumer" class="flex-1 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Abbrechen</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: BESTÄTIGUNG (statt confirm()) ==================== -->
+  <div id="modal-confirm" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 animate-fade-in">
+      <h3 id="confirm-title" class="font-bold text-lg">Bestätigen</h3>
+      <p id="confirm-message" class="text-sm text-slate-600 dark:text-slate-300"></p>
+      <div class="flex gap-2 pt-1">
+        <button id="confirm-cancel" class="flex-1 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">Abbrechen</button>
+        <button id="confirm-ok" class="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white">Ausführen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT LOGIK ==================== -->
+  <script>
+    const STORAGE_KEY = 'verbrauchsrechner_app_v1';
+    const DRIVE_FILE_NAME = 'verbrauchsrechner_data.json';
+
+    // Farbpaletten für Kategorien
+    const COLOR_MAP = {
+      amber:   { hex: '#f59e0b', softBg: 'bg-amber-50 dark:bg-amber-900/25',   text: 'text-amber-600 dark:text-amber-400',   border: 'border-amber-200/70 dark:border-amber-800/60', bar: 'bg-amber-500' },
+      blue:    { hex: '#3b82f6', softBg: 'bg-blue-50 dark:bg-blue-900/25',     text: 'text-blue-600 dark:text-blue-400',     border: 'border-blue-200/70 dark:border-blue-800/60',   bar: 'bg-blue-500' },
+      orange:  { hex: '#f97316', softBg: 'bg-orange-50 dark:bg-orange-900/25', text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-200/70 dark:border-orange-800/60', bar: 'bg-orange-500' },
+      emerald: { hex: '#10b981', softBg: 'bg-emerald-50 dark:bg-emerald-900/25', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-200/70 dark:border-emerald-800/60', bar: 'bg-emerald-500' },
+      purple:  { hex: '#8b5cf6', softBg: 'bg-purple-50 dark:bg-purple-900/25', text: 'text-purple-600 dark:text-purple-400', border: 'border-purple-200/70 dark:border-purple-800/60', bar: 'bg-purple-500' },
+      teal:    { hex: '#14b8a6', softBg: 'bg-teal-50 dark:bg-teal-900/25',     text: 'text-teal-600 dark:text-teal-400',     border: 'border-teal-200/70 dark:border-teal-800/60',   bar: 'bg-teal-500' }
+    };
+
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+    // App-Zustand
+    let state = {
+      consumers: [],
+      entries: [],
+      settings: {
+        theme: 'light',
+        gdriveClientId: '',
+        gdriveAutoSync: false,
+        lastSync: null
+      }
+    };
+
+    // Chart.js Instanzen
+    let charts = { dashboard: null, bar: null, line: null };
+
+    // Google Drive OAuth Laufzeitvariablen
+    let gdriveAccessToken = null;
+    let gdriveTokenClient = null;
+    let gdriveFileId = null;
+
+    // Hilfsfunktionen: Formatierung
+    const fmtNum = (val, dec = 1) => Number(val || 0).toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    const fmtEuro = (val) => Number(val || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+    const fmtDate = (iso) => {
+      if (!iso) return '–';
+      const [y, m, d] = iso.split('-');
+      return `${d}.${m}.${y}`;
+    };
+    const uid = (prefix = 'id') => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    // Toast-Meldung anzeigen
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-sm font-medium animate-fade-in ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 200); }, 3200);
+    }
+
+    // Eigenes Confirm-Modal (statt window.confirm)
+    function showConfirm(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      const modal = document.getElementById('modal-confirm');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+      document.getElementById('confirm-cancel').onclick = close;
+      document.getElementById('confirm-ok').onclick = () => { close(); onConfirm(); };
+    }
+
+    // Demo-Daten erstellen
+    function createDemoData() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const iso = (year, monthIndex, day) => {
+        const d = new Date(year, monthIndex, day);
+        return d.toISOString().split('T')[0];
+      };
+      const consumers = [
+        { id: 'c_strom', name: 'Strom', icon: '⚡', color: 'amber', mode: 'meter', unit: 'kWh', unitPrice: 0.34, baseFee: 14.50, trackKm: false },
+        { id: 'c_wasser', name: 'Wasser', icon: '💧', color: 'blue', mode: 'meter', unit: 'm³', unitPrice: 4.85, baseFee: 6.00, trackKm: false },
+        { id: 'c_oel', name: 'Heizöl', icon: '🔥', color: 'orange', mode: 'amount', unit: 'L', unitPrice: 1.02, baseFee: 0, trackKm: false },
+        { id: 'c_sprit', name: 'Sprit / PKW', icon: '⛽', color: 'emerald', mode: 'amount', unit: 'L', unitPrice: 1.76, baseFee: 0, trackKm: true }
+      ];
+
+      // Realistische Einträge für die letzten 6 Monate
+      const entries = [];
+      let stromStand = 14200;
+      let wasserStand = 612;
+      let kmStand = 48500;
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const yy = d.getFullYear();
+        const mm = d.getMonth();
+        entries.push({ id: uid('e'), consumerId: 'c_strom', date: iso(yy, mm, 1), value: stromStand, note: 'Monatsablesung' });
+        entries.push({ id: uid('e'), consumerId: 'c_wasser', date: iso(yy, mm, 1), value: wasserStand, note: 'Monatsablesung' });
+        stromStand += Math.round(240 + Math.random() * 85);
+        wasserStand += Math.round((7 + Math.random() * 3) * 10) / 10;
+
+        if (i < 6) {
+          const liter = Math.round((42 + Math.random() * 14) * 10) / 10;
+          const preis = Math.round((1.69 + Math.random() * 0.14) * 1000) / 1000;
+          kmStand += Math.round(620 + Math.random() * 180);
+          entries.push({
+            id: uid('e'), consumerId: 'c_sprit', date: iso(yy, mm, 15),
+            value: liter, unitPrice: preis, totalCost: Math.round(liter * preis * 100) / 100,
+            odometer: kmStand, note: 'Volltankung'
+          });
+        }
+      }
+      // 2 Heizöl-Lieferungen
+      entries.push({ id: uid('e'), consumerId: 'c_oel', date: iso(y - 1, 10, 12), value: 1500, unitPrice: 1.04, totalCost: 1560, note: 'Herbstlieferung' });
+      entries.push({ id: uid('e'), consumerId: 'c_oel', date: iso(y, Math.max(0, now.getMonth() - 2), 18), value: 1000, unitPrice: 0.99, totalCost: 990, note: 'Nachfüllung' });
+
+      return { consumers, entries };
+    }
+
+    // Laden & Speichern (localStorage)
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = {
+            consumers: Array.isArray(parsed.consumers) ? parsed.consumers : [],
+            entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+            settings: { ...state.settings, ...(parsed.settings || {}) }
+          };
+        } else {
+          const demo = createDemoData();
+          state.consumers = demo.consumers;
+          state.entries = demo.entries;
+          saveState(false);
+        }
+      } catch (e) {
+        console.error('Fehler beim Laden:', e);
+      }
+      applyTheme(state.settings.theme);
+    }
+
+    function saveState(triggerAutoSync = true) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        updateSyncStatusUI();
+        if (triggerAutoSync && state.settings.gdriveAutoSync && gdriveAccessToken) {
+          uploadToGoogleDrive(true);
+        }
+      } catch (e) {
+        showToast('Speichern fehlgeschlagen (Speicher voll?)', 'error');
+      }
+    }
+
+    // Theme Umschaltung
+    function applyTheme(theme) {
+      state.settings.theme = theme;
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+
+    // Berechnungslogik: Sortierte Einträge eines Verbrauchers inkl. Differenz & Kosten
+    function getProcessedEntriesForConsumer(consumerId) {
+      const consumer = state.consumers.find(c => c.id === consumerId);
+      if (!consumer) return [];
+      const sorted = state.entries
+        .filter(e => e.consumerId === consumerId)
+        .sort((a, b) => a.date.localeCompare(b.date) || a.value - b.value);
+
+      return sorted.map((entry, idx) => {
+        const prev = idx > 0 ? sorted[idx - 1] : null;
+        let consumption = 0;
+        let cost = 0;
+        let lPer100km = null;
+
+        if (consumer.mode === 'meter') {
+          if (prev) {
+            consumption = Math.max(0, entry.value - prev.value);
+            cost = consumption * (consumer.unitPrice || 0);
+          }
+        } else {
+          consumption = Number(entry.value) || 0;
+          if (entry.totalCost != null && entry.totalCost !== '') {
+            cost = Number(entry.totalCost);
+          } else {
+            const p = entry.unitPrice != null ? Number(entry.unitPrice) : (consumer.unitPrice || 0);
+            cost = consumption * p;
+          }
+          if (consumer.trackKm && entry.odometer && prev && prev.odometer && entry.odometer > prev.odometer) {
+            const dist = entry.odometer - prev.odometer;
+            lPer100km = (consumption / dist) * 100;
+          }
+        }
+        return { ...entry, consumption, cost, lPer100km, consumer };
+      });
+    }
+
+    function getAllProcessedEntries() {
+      return state.consumers
+        .flatMap(c => getProcessedEntriesForConsumer(c.id))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    // ==================== RENDERING ====================
+    function renderAll() {
+      populateFilterSelects();
+      renderDashboard();
+      renderAnalytics();
+      renderHistory();
+      renderSettings();
+      updateSyncStatusUI();
+      document.getElementById('print-date').textContent = `Erstellt am ${new Date().toLocaleDateString('de-DE')} – Verbrauchsrechner`;
+    }
+
+    function populateFilterSelects() {
+      const years = new Set([new Date().getFullYear()]);
+      state.entries.forEach(e => { if (e.date) years.add(parseInt(e.date.slice(0, 4), 10)); });
+      const sortedYears = Array.from(years).sort((a, b) => b - a);
+
+      const analyticsConsumer = document.getElementById('analytics-consumer-filter');
+      const prevAC = analyticsConsumer.value;
+      analyticsConsumer.innerHTML = `<option value="all">Alle Verbraucher</option>` +
+        state.consumers.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+      if (state.consumers.some(c => c.id === prevAC) || prevAC === 'all') analyticsConsumer.value = prevAC || 'all';
+
+      const historyConsumer = document.getElementById('history-consumer-filter');
+      const prevHC = historyConsumer.value;
+      historyConsumer.innerHTML = `<option value="all">Alle Verbraucher</option>` +
+        state.consumers.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+      if (state.consumers.some(c => c.id === prevHC) || prevHC === 'all') historyConsumer.value = prevHC || 'all';
+
+      ['analytics-year-filter', 'history-year-filter'].forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = sortedYears.map(y => `<option value="${y}">${y}</option>`).join('');
+        if (sortedYears.includes(parseInt(prev, 10))) el.value = prev;
+      });
+    }
+
+    function renderDashboard() {
+      const grid = document.getElementById('consumers-grid');
+      const currentYear = new Date().getFullYear();
+      let totalMonthlyEstimate = 0;
+      let totalYearlyCost = 0;
+
+      grid.innerHTML = state.consumers.map(c => {
+        const cm = COLOR_MAP[c.color] || COLOR_MAP.blue;
+        const processed = getProcessedEntriesForConsumer(c.id);
+        const latest = processed[processed.length - 1];
+        const prev = processed.length > 1 ? processed[processed.length - 2] : null;
+
+        // Kosten dieses Jahr
+        const yearEntries = processed.filter(e => e.date.startsWith(String(currentYear)));
+        const yearCost = yearEntries.reduce((s, e) => s + e.cost, 0) + (c.baseFee || 0) * (new Date().getMonth() + 1);
+        totalYearlyCost += yearCost;
+
+        // Geschätzte Monatskosten
+        let estMonthly = (c.baseFee || 0);
+        if (latest) {
+          if (c.mode === 'meter') estMonthly += latest.cost;
+          else estMonthly += (yearEntries.reduce((s, e) => s + e.cost, 0) / Math.max(1, new Date().getMonth() + 1));
+        }
+        totalMonthlyEstimate += estMonthly;
+
+        // Trend-Berechnung
+        let trendHtml = '';
+        if (latest && prev && prev.consumption > 0 && latest.consumption > 0) {
+          const diffPct = ((latest.consumption - prev.consumption) / prev.consumption) * 100;
+          const up = diffPct > 0;
+          trendHtml = `<span class="inline-flex items-center gap-0.5 text-xs font-semibold px-2 py-0.5 rounded-full ${up ? 'bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400' : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400'}">
+            ${up ? '▲' : '▼'} ${Math.abs(diffPct).toFixed(0)}%
+          </span>`;
+        }
+
+        // l/100km Anzeige für KFZ
+        let extraBadge = '';
+        if (c.trackKm && latest && latest.lPer100km) {
+          extraBadge = `<span class="text-xs font-medium text-slate-500 dark:text-slate-400">Ø ${fmtNum(latest.lPer100km, 1)} L/100km</span>`;
+        }
+
+        return `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-card dark:shadow-card-dark border ${cm.border} flex flex-col justify-between gap-4 print-break-avoid hover:shadow-md transition-shadow">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl ${cm.softBg} ${cm.text} flex items-center justify-center text-2xl shrink-0">
+                  ${c.icon}
+                </div>
+                <div>
+                  <h3 class="font-bold text-base leading-tight">${c.name}</h3>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">${c.mode === 'meter' ? 'Zähler-Modus' : 'Füllmengen-/Tank-Modus'} · ${c.unit}</p>
+                </div>
+              </div>
+              <button onclick="openEntryModal(null, '${c.id}')" class="no-print px-3 py-1.5 rounded-xl text-xs font-semibold ${cm.softBg} ${cm.text} hover:opacity-80 transition-opacity">
+                ＋ Erfassen
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">${c.mode === 'meter' ? 'Letzter Stand' : 'Letzte Menge'}</div>
+                <div class="text-lg sm:text-xl font-bold mt-0.5">${latest ? fmtNum(latest.value, c.unit === 'm³' || c.unit === 'L' ? 1 : 0) : '–'} <span class="text-xs font-medium text-slate-400">${c.unit}</span></div>
+                <div class="text-xs text-slate-400 mt-0.5">${latest ? fmtDate(latest.date) : 'Noch kein Eintrag'}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Ø Monat (geschätzt)</div>
+                <div class="text-lg sm:text-xl font-bold mt-0.5">${fmtEuro(estMonthly)}</div>
+                <div class="flex items-center justify-end gap-1.5 mt-0.5">${extraBadge} ${trendHtml}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // KPIs aktualisieren
+      const allSorted = getAllProcessedEntries();
+      document.getElementById('kpi-monthly-cost').textContent = fmtEuro(totalMonthlyEstimate);
+      document.getElementById('kpi-yearly-cost').textContent = fmtEuro(totalYearlyCost);
+      document.getElementById('kpi-year-label').textContent = `Kalenderjahr ${currentYear}`;
+      document.getElementById('kpi-consumer-count').textContent = state.consumers.length;
+      document.getElementById('kpi-entry-count').textContent = state.entries.length;
+      document.getElementById('kpi-last-entry').textContent = allSorted[0] ? `Zuletzt: ${fmtDate(allSorted[0].date)}` : 'Noch keine Einträge';
+
+      renderDashboardChart();
+    }
+
+    function renderDashboardChart() {
+      const ctx = document.getElementById('chart-dashboard-overview');
+      if (!ctx) return;
+      const now = new Date();
+      const labels = [];
+      const data = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        labels.push(`${MONTH_NAMES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`);
+        const sum = getAllProcessedEntries()
+          .filter(e => e.date.startsWith(key))
+          .reduce((s, e) => s + e.cost, 0);
+        data.push(Math.round(sum * 100) / 100);
+      }
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
+      const tickColor = isDark ? '#94a3b8' : '#64748b';
+
+      if (charts.dashboard) charts.dashboard.destroy();
+      charts.dashboard = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Kosten (€)',
+            data,
+            backgroundColor: 'rgba(37, 99, 235, 0.85)',
+            borderRadius: 8,
+            maxBarThickness: 44
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor } },
+            y: { grid: { color: gridColor }, ticks: { color: tickColor, callback: v => `${v} €` }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    function renderAnalytics() {
+      const cFilter = document.getElementById('analytics-consumer-filter').value || 'all';
+      const yFilter = parseInt(document.getElementById('analytics-year-filter').value, 10) || new Date().getFullYear();
+
+      const monthlyConsumption = Array(12).fill(0);
+      const monthlyCosts = Array(12).fill(0);
+
+      const relevant = cFilter === 'all'
+        ? getAllProcessedEntries()
+        : getProcessedEntriesForConsumer(cFilter);
+
+      relevant.filter(e => e.date.startsWith(String(yFilter))).forEach(e => {
+        const m = parseInt(e.date.slice(5, 7), 10) - 1;
+        if (m >= 0 && m < 12) {
+          monthlyConsumption[m] += e.consumption;
+          monthlyCosts[m] += e.cost;
+        }
+      });
+
+      const selectedConsumer = state.consumers.find(c => c.id === cFilter);
+      const colorHex = selectedConsumer ? (COLOR_MAP[selectedConsumer.color]?.hex || '#3b82f6') : '#3b82f6';
+      const unitLabel = selectedConsumer ? selectedConsumer.unit : 'Einheiten';
+      document.getElementById('chart-bar-subtitle').textContent = cFilter === 'all'
+        ? `Hinweis: Für ${unitLabel} bitte oben einen einzelnen Verbraucher wählen`
+        : `Verbrauch in ${unitLabel} (${yFilter})`;
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
+      const tickColor = isDark ? '#94a3b8' : '#64748b';
+
+      if (charts.bar) charts.bar.destroy();
+      charts.bar = new Chart(document.getElementById('chart-monthly-consumption'), {
+        type: 'bar',
+        data: {
+          labels: MONTH_NAMES,
+          datasets: [{ label: unitLabel, data: monthlyConsumption.map(v => Math.round(v * 10) / 10), backgroundColor: colorHex, borderRadius: 6 }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor } },
+            y: { grid: { color: gridColor }, ticks: { color: tickColor }, beginAtZero: true }
+          }
+        }
+      });
+
+      if (charts.line) charts.line.destroy();
+      charts.line = new Chart(document.getElementById('chart-monthly-costs'), {
+        type: 'line',
+        data: {
+          labels: MONTH_NAMES,
+          datasets: [{
+            label: 'Kosten (€)', data: monthlyCosts.map(v => Math.round(v * 100) / 100),
+            borderColor: colorHex, backgroundColor: colorHex + '22', fill: true, tension: 0.35, pointRadius: 4
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor } },
+            y: { grid: { color: gridColor }, ticks: { color: tickColor, callback: v => `${v} €` }, beginAtZero: true }
+          }
+        }
+      });
+
+      // Jahreszusammenfassung Tabelle
+      let totalAllCost = 0;
+      const tbody = document.getElementById('summary-table-body');
+      tbody.innerHTML = state.consumers.map(c => {
+        const items = getProcessedEntriesForConsumer(c.id).filter(e => e.date.startsWith(String(yFilter)));
+        const cons = items.reduce((s, e) => s + e.consumption, 0);
+        const cost = items.reduce((s, e) => s + e.cost, 0);
+        totalAllCost += cost;
+        return `
+          <tr>
+            <td class="py-3 pr-3 font-medium">${c.icon} ${c.name}</td>
+            <td class="py-3 px-3 text-right text-slate-500">${items.length}</td>
+            <td class="py-3 px-3 text-right font-semibold">${fmtNum(cons, 1)} ${c.unit}</td>
+            <td class="py-3 px-3 text-right text-slate-500">${fmtNum(cons / 12, 1)} ${c.unit}</td>
+            <td class="py-3 pl-3 text-right font-bold">${fmtEuro(cost)}</td>
+          </tr>
+        `;
+      }).join('');
+      document.getElementById('summary-table-foot').innerHTML = `
+        <tr>
+          <td colspan="4" class="py-3 pr-3 text-right">Summe ${yFilter}:</td>
+          <td class="py-3 pl-3 text-right text-blue-600 dark:text-blue-400">${fmtEuro(totalAllCost)}</td>
+        </tr>
+      `;
+    }
+
+    function renderHistory() {
+      const cFilter = document.getElementById('history-consumer-filter').value || 'all';
+      const yFilter = document.getElementById('history-year-filter').value || '';
+      const list = getAllProcessedEntries().filter(e => {
+        if (cFilter !== 'all' && e.consumerId !== cFilter) return false;
+        if (yFilter && !e.date.startsWith(yFilter)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById('history-table-body');
+      const empty = document.getElementById('history-empty-state');
+      if (list.length === 0) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = list.map(e => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+          <td class="py-3 px-4 whitespace-nowrap font-medium">${fmtDate(e.date)}</td>
+          <td class="py-3 px-4 whitespace-nowrap">${e.consumer.icon} ${e.consumer.name}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">${fmtNum(e.value, 1)} ${e.consumer.unit}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+            ${e.consumption > 0 ? `+${fmtNum(e.consumption, 1)} ${e.consumer.unit}` : '–'}
+            ${e.lPer100km ? `<div class="text-[11px] text-emerald-600 dark:text-emerald-400">${fmtNum(e.lPer100km, 1)} L/100km</div>` : ''}
+          </td>
+          <td class="py-3 px-4 text-right whitespace-nowrap font-semibold">${e.cost > 0 ? fmtEuro(e.cost) : '–'}</td>
+          <td class="py-3 px-4 hidden sm:table-cell text-slate-500 dark:text-slate-400 max-w-[180px] truncate">${e.note || ''}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap no-print">
+            <button onclick="openEntryModal('${e.id}')" class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700" title="Bearbeiten">✏️</button>
+            <button onclick="deleteEntry('${e.id}')" class="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-600" title="Löschen">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderSettings() {
+      document.getElementById('gdrive-client-id').value = state.settings.gdriveClientId || '';
+      document.getElementById('gdrive-autosync').checked = !!state.settings.gdriveAutoSync;
+
+      const listEl = document.getElementById('settings-consumers-list');
+      listEl.innerHTML = state.consumers.map(c => `
+        <div class="py-3 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="text-2xl">${c.icon}</span>
+            <div class="truncate">
+              <div class="font-semibold text-sm">${c.name}</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400">${c.mode === 'meter' ? 'Zählerstand' : 'Füllmenge'} · ${c.unit} · ${fmtEuro(c.unitPrice)}/${c.unit}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="openConsumerModal('${c.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">Bearbeiten</button>
+            <button onclick="deleteConsumer('${c.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30">Löschen</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateSyncStatusUI() {
+      const dot = document.getElementById('header-sync-dot');
+      const headerText = document.getElementById('header-sync-text');
+      const settingsText = document.getElementById('settings-sync-status');
+      const badge = document.getElementById('gdrive-badge');
+      const btnUp = document.getElementById('btn-gdrive-upload');
+      const btnDown = document.getElementById('btn-gdrive-download');
+
+      if (gdriveAccessToken) {
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-500';
+        headerText.textContent = state.settings.lastSync ? `Drive Sync: ${new Date(state.settings.lastSync).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Mit Drive verbunden';
+        settingsText.textContent = state.settings.lastSync ? `Verbunden · Letzter Sync: ${new Date(state.settings.lastSync).toLocaleString('de-DE')}` : 'Verbunden mit Google Drive';
+        badge.textContent = 'Google Drive aktiv';
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 w-fit';
+        btnUp.disabled = false;
+        btnDown.disabled = false;
+      } else {
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+        headerText.textContent = 'Lokal gespeichert';
+        settingsText.textContent = 'Status: Lokal gespeichert (noch nicht mit Google Drive verbunden)';
+        badge.textContent = 'Offline / Lokal';
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 w-fit';
+        btnUp.disabled = true;
+        btnDown.disabled = true;
+      }
+    }
+
+    // ==================== TAB NAVIGATION ====================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById(`tab-${tabName}`);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = active
+          ? 'nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm transition-all'
+          : 'nav-btn px-4 py-1.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all';
+      });
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = active
+          ? 'mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400'
+          : 'mobile-nav-btn flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 dark:text-slate-400';
+      });
+      if (tabName === 'analytics') renderAnalytics();
+      if (tabName === 'dashboard') renderDashboardChart();
+    }
+
+    // ==================== MODALS & CRUD ====================
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    function updateEntryFormFields() {
+      const cId = document.getElementById('entry-consumer').value;
+      const c = state.consumers.find(x => x.id === cId);
+      if (!c) return;
+      document.getElementById('entry-unit-badge').textContent = c.unit;
+      document.getElementById('entry-value-label').textContent = c.mode === 'meter' ? 'Neuer Zählerstand' : 'Menge / Liefermenge';
+      const extras = document.getElementById('entry-amount-extras');
+      extras.classList.toggle('hidden', c.mode !== 'amount');
+      document.getElementById('entry-odometer-wrap').classList.toggle('hidden', !c.trackKm);
+
+      const processed = getProcessedEntriesForConsumer(c.id);
+      const last = processed[processed.length - 1];
+      document.getElementById('entry-prev-hint').textContent = last
+        ? `Letzter Eintrag: ${fmtNum(last.value, 1)} ${c.unit} am ${fmtDate(last.date)}`
+        : 'Erster Eintrag für diesen Verbraucher';
+    }
+
+    window.openEntryModal = function(entryId = null, preselectedConsumerId = null) {
+      const select = document.getElementById('entry-consumer');
+      select.innerHTML = state.consumers.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+      const entry = entryId ? state.entries.find(e => e.id === entryId) : null;
+
+      document.getElementById('modal-entry-title').textContent = entry ? 'Eintrag bearbeiten' : 'Neuer Eintrag';
+      document.getElementById('entry-id').value = entry ? entry.id : '';
+      document.getElementById('entry-consumer').value = entry ? entry.consumerId : (preselectedConsumerId || (state.consumers[0]?.id || ''));
+      document.getElementById('entry-date').value = entry ? entry.date : new Date().toISOString().split('T')[0];
+      document.getElementById('entry-value').value = entry ? entry.value : '';
+      document.getElementById('entry-total-cost').value = entry && entry.totalCost != null ? entry.totalCost : '';
+      document.getElementById('entry-unit-price').value = entry && entry.unitPrice != null ? entry.unitPrice : '';
+      document.getElementById('entry-odometer').value = entry && entry.odometer != null ? entry.odometer : '';
+      document.getElementById('entry-note').value = entry ? (entry.note || '') : '';
+      updateEntryFormFields();
+      openModal('modal-entry');
+    };
+
+    window.deleteEntry = function(entryId) {
+      showConfirm('Eintrag löschen', 'Möchten Sie diesen Eintrag wirklich unwiderruflich löschen?', () => {
+        state.entries = state.entries.filter(e => e.id !== entryId);
+        saveState();
+        renderAll();
+        showToast('Eintrag gelöscht', 'info');
+      });
+    };
+
+    window.openConsumerModal = function(consumerId = null) {
+      const c = consumerId ? state.consumers.find(x => x.id === consumerId) : null;
+      document.getElementById('modal-consumer-title').textContent = c ? 'Verbraucher bearbeiten' : 'Neuer Verbraucher';
+      document.getElementById('consumer-id').value = c ? c.id : '';
+      document.getElementById('consumer-icon').value = c ? c.icon : '📊';
+      document.getElementById('consumer-name').value = c ? c.name : '';
+      document.getElementById('consumer-mode').value = c ? c.mode : 'meter';
+      document.getElementById('consumer-unit').value = c ? c.unit : 'kWh';
+      document.getElementById('consumer-price').value = c ? c.unitPrice : 0.30;
+      document.getElementById('consumer-basefee').value = c ? (c.baseFee || 0) : 0;
+      document.getElementById('consumer-color').value = c ? c.color : 'purple';
+      document.getElementById('consumer-track-km').checked = c ? !!c.trackKm : false;
+      openModal('modal-consumer');
+    };
+
+    window.deleteConsumer = function(consumerId) {
+      const c = state.consumers.find(x => x.id === consumerId);
+      if (!c) return;
+      showConfirm('Verbraucher löschen', `„${c.name}“ und alle zugehörigen Einträge löschen?`, () => {
+        state.consumers = state.consumers.filter(x => x.id !== consumerId);
+        state.entries = state.entries.filter(e => e.consumerId !== consumerId);
+        saveState();
+        renderAll();
+        showToast(`„${c.name}“ gelöscht`, 'info');
+      });
+    };
+
+    // ==================== GOOGLE DRIVE API v3 (GIS) ====================
+    function connectGoogleDrive() {
+      const clientId = document.getElementById('gdrive-client-id').value.trim();
+      if (!clientId) {
+        showToast('Bitte zuerst eine Google OAuth Client-ID eintragen.', 'error');
+        return;
+      }
+      state.settings.gdriveClientId = clientId;
+      saveState(false);
+
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        showToast('Google Identity Services noch nicht geladen. Bitte kurz warten.', 'error');
+        return;
+      }
+      gdriveTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: async (tokenResp) => {
+          if (tokenResp.error) {
+            showToast('Google-Anmeldung abgebrochen', 'error');
+            return;
+          }
+          gdriveAccessToken = tokenResp.access_token;
+          updateSyncStatusUI();
+          showToast('Erfolgreich mit Google Drive verbunden!', 'success');
+          await findDriveFile();
+        }
+      });
+      gdriveTokenClient.requestAccessToken({ prompt: 'consent' });
+    }
+
+    async function findDriveFile() {
+      if (!gdriveAccessToken) return null;
+      const q = encodeURIComponent(`name='${DRIVE_FILE_NAME}' and trashed=false`);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)`, {
+        headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+      });
+      const data = await res.json();
+      gdriveFileId = data.files && data.files[0] ? data.files[0].id : null;
+      return gdriveFileId;
+    }
+
+    async function uploadToGoogleDrive(silent = false) {
+      if (!gdriveAccessToken) { if (!silent) showToast('Bitte zuerst mit Google verbinden.', 'error'); return; }
+      try {
+        if (!gdriveFileId) await findDriveFile();
+        const metadata = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
+        const fileContent = JSON.stringify({ consumers: state.consumers, entries: state.entries, exportedAt: new Date().toISOString() }, null, 2);
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+        form.append('file', new Blob([fileContent], { type: 'application/json' }));
+
+        const url = gdriveFileId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${gdriveFileId}?uploadType=multipart`
+          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+        const method = gdriveFileId ? 'PATCH' : 'POST';
+
+        const res = await fetch(url, { method, headers: { Authorization: `Bearer ${gdriveAccessToken}` }, body: form });
+        if (!res.ok) throw new Error('Upload fehlgeschlagen');
+        const result = await res.json();
+        gdriveFileId = result.id;
+        state.settings.lastSync = new Date().toISOString();
+        saveState(false);
+        if (!silent) showToast('Daten auf Google Drive gespeichert!', 'success');
+      } catch (e) {
+        console.error(e);
+        if (!silent) showToast('Google Drive Upload fehlgeschlagen.', 'error');
+      }
+    }
+
+    async function downloadFromGoogleDrive() {
+      if (!gdriveAccessToken) return;
+      try {
+        const id = await findDriveFile();
+        if (!id) { showToast('Keine Backup-Datei auf Google Drive gefunden.', 'info'); return; }
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, {
+          headers: { Authorization: `Bearer ${gdriveAccessToken}` }
+        });
+        const data = await res.json();
+        if (Array.isArray(data.consumers) && Array.isArray(data.entries)) {
+          state.consumers = data.consumers;
+          state.entries = data.entries;
+          state.settings.lastSync = new Date().toISOString();
+          saveState(false);
+          renderAll();
+          showToast('Daten von Google Drive geladen!', 'success');
+        }
+      } catch (e) {
+        showToast('Fehler beim Laden von Google Drive.', 'error');
+      }
+    }
+
+    // ==================== EXPORT / IMPORT ====================
+    function downloadFile(filename, content, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportJSON() {
+      const payload = JSON.stringify({ consumers: state.consumers, entries: state.entries }, null, 2);
+      downloadFile(`verbrauchsrechner_backup_${new Date().toISOString().slice(0, 10)}.json`, payload, 'application/json');
+      showToast('JSON-Backup heruntergeladen', 'success');
+    }
+
+    function exportCSV() {
+      const header = ['Datum', 'Verbraucher', 'Stand_Menge', 'Einheit', 'Verbrauch', 'Kosten_EUR', 'km_Stand', 'Notiz'].join(';');
+      const rows = getAllProcessedEntries().map(e => [
+        e.date, `"${e.consumer.name}"`, e.value, e.consumer.unit,
+        e.consumption.toFixed(2).replace('.', ','),
+        e.cost.toFixed(2).replace('.', ','),
+        e.odometer || '', `"${(e.note || '').replace(/"/g, '""')}"`
+      ].join(';'));
+      downloadFile(`verbrauchsrechner_${new Date().toISOString().slice(0, 10)}.csv`, '\uFEFF' + [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+      showToast('CSV-Export erstellt', 'success');
+    }
+
+    // ==================== EVENT LISTENERS ====================
+    document.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      renderAll();
+      switchTab('dashboard');
+
+      // Navigation
+      document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+      document.querySelectorAll('[data-tab-jump]').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tabJump)));
+
+      // Modal schließen
+      document.querySelectorAll('[data-close-modal]').forEach(btn => btn.addEventListener('click', () => closeModal(btn.dataset.closeModal)));
+
+      // Buttons zum Öffnen der Modals
+      ['fab-add-entry', 'btn-header-add'].forEach(id => document.getElementById(id).addEventListener('click', () => openEntryModal()));
+      ['btn-new-consumer-dash', 'btn-new-consumer-settings'].forEach(id => document.getElementById(id).addEventListener('click', () => openConsumerModal()));
+
+      // Theme Toggle
+      document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+        applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+        saveState(false);
+        renderDashboardChart();
+        renderAnalytics();
+      });
+
+      // Schnell-Sync Button im Header
+      document.getElementById('btn-quick-sync').addEventListener('click', () => {
+        if (gdriveAccessToken) uploadToGoogleDrive();
+        else switchTab('settings');
+      });
+
+      // Formular: Eintrag speichern
+      document.getElementById('entry-consumer').addEventListener('change', updateEntryFormFields);
+      document.getElementById('form-entry').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const id = document.getElementById('entry-id').value;
+        const payload = {
+          id: id || uid('e'),
+          consumerId: document.getElementById('entry-consumer').value,
+          date: document.getElementById('entry-date').value,
+          value: parseFloat(document.getElementById('entry-value').value),
+          note: document.getElementById('entry-note').value.trim()
+        };
+        const tc = document.getElementById('entry-total-cost').value;
+        const up = document.getElementById('entry-unit-price').value;
+        const odo = document.getElementById('entry-odometer').value;
+        if (tc !== '') payload.totalCost = parseFloat(tc);
+        if (up !== '') payload.unitPrice = parseFloat(up);
+        if (odo !== '') payload.odometer = parseFloat(odo);
+
+        if (id) {
+          const idx = state.entries.findIndex(e => e.id === id);
+          if (idx > -1) state.entries[idx] = payload;
+        } else {
+          state.entries.push(payload);
+        }
+        saveState();
+        closeModal('modal-entry');
+        renderAll();
+        showToast(id ? 'Eintrag aktualisiert' : 'Eintrag gespeichert', 'success');
+      });
+
+      // Formular: Verbraucher speichern
+      document.getElementById('form-consumer').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const id = document.getElementById('consumer-id').value;
+        const payload = {
+          id: id || uid('c'),
+          icon: document.getElementById('consumer-icon').value || '📊',
+          name: document.getElementById('consumer-name').value.trim(),
+          mode: document.getElementById('consumer-mode').value,
+          unit: document.getElementById('consumer-unit').value.trim(),
+          unitPrice: parseFloat(document.getElementById('consumer-price').value) || 0,
+          baseFee: parseFloat(document.getElementById('consumer-basefee').value) || 0,
+          color: document.getElementById('consumer-color').value,
+          trackKm: document.getElementById('consumer-track-km').checked
+        };
+        if (id) {
+          const idx = state.consumers.findIndex(c => c.id === id);
+          if (idx > -1) state.consumers[idx] = payload;
+        } else {
+          state.consumers.push(payload);
+        }
+        saveState();
+        closeModal('modal-consumer');
+        renderAll();
+        showToast('Verbraucher gespeichert', 'success');
+      });
+
+      // Filter-Listener
+      document.getElementById('analytics-consumer-filter').addEventListener('change', renderAnalytics);
+      document.getElementById('analytics-year-filter').addEventListener('change', renderAnalytics);
+      document.getElementById('history-consumer-filter').addEventListener('change', renderHistory);
+      document.getElementById('history-year-filter').addEventListener('change', renderHistory);
+
+      // Google Drive & Einstellungen
+      document.getElementById('btn-gdrive-connect').addEventListener('click', connectGoogleDrive);
+      document.getElementById('btn-gdrive-upload').addEventListener('click', () => uploadToGoogleDrive(false));
+      document.getElementById('btn-gdrive-download').addEventListener('click', downloadFromGoogleDrive);
+      document.getElementById('gdrive-autosync').addEventListener('change', (e) => {
+        state.settings.gdriveAutoSync = e.target.checked;
+        saveState(false);
+      });
+      document.getElementById('gdrive-client-id').addEventListener('change', (e) => {
+        state.settings.gdriveClientId = e.target.value.trim();
+        saveState(false);
+      });
+
+      // Export / Import / Demo / Clear
+      document.getElementById('btn-export-json').addEventListener('click', exportJSON);
+      document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+      document.getElementById('input-import-json').addEventListener('change', (ev) => {
+        const file = ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (Array.isArray(parsed.consumers) && Array.isArray(parsed.entries)) {
+              state.consumers = parsed.consumers;
+              state.entries = parsed.entries;
+              saveState();
+              renderAll();
+              showToast('Backup erfolgreich importiert!', 'success');
+            } else {
+              showToast('Ungültiges Backup-Format', 'error');
+            }
+          } catch { showToast('Datei konnte nicht gelesen werden', 'error'); }
+        };
+        reader.readAsText(file);
+        ev.target.value = '';
+      });
+
+      document.getElementById('btn-load-demo').addEventListener('click', () => {
+        showConfirm('Demo-Daten laden', 'Aktuelle Daten werden durch Beispieldaten ersetzt. Fortfahren?', () => {
+          const demo = createDemoData();
+          state.consumers = demo.consumers;
+          state.entries = demo.entries;
+          saveState();
+          renderAll();
+          showToast('Demo-Daten geladen', 'success');
+        });
+      });
+
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        showConfirm('Alle Einträge löschen', 'Möchten Sie alle erfassten Zählerstände und Tankungen löschen?', () => {
+          state.entries = [];
+          saveState();
+          renderAll();
+          showToast('Alle Einträge wurden gelöscht', 'info');
+        });
+      });
+    });
+  </script>
+
+  <!-- Service Worker Registrierung für GitHub Pages / PWA -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then((reg) => console.log('Service Worker registriert:', reg.scope))
+          .catch((err) => console.warn('Service Worker Fehler:', err));
+      });
+    }
+  </script>
+</body>
+</html>
